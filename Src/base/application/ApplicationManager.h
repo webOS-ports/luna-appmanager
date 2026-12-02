@@ -102,6 +102,11 @@ public:
 	void scan();
 	void postInstallScan(const std::string& appId);
 	void postInstallScan(json_object * pPackageInfoJson, const std::string& packageFolder);
+	//! Has SAM scan these apps again: it adds or updates the ones whose folder
+	//! is there and drops the others. SAM only hears of the installs that go
+	//! through appinstalld, so without this an app installed or removed here
+	//! stays unknown to it, or listed, until SAM restarts.
+	void rescanWithSam(const std::vector<std::string>& appIds);
 
 	void launchBootTimeApps();
 	bool isLaunchAtBootApp(const std::string& appId);
@@ -315,6 +320,7 @@ private:
 	void    postLaunchPointChange(const LaunchPoint* lp, const std::string& change);
 	void    keepIconWithSam(const LaunchPoint* lp);
 	static bool cbKeepIconWithSam(LSHandle* lsHandle, LSMessage* message, void* userData);
+	static bool cbRescanWithSam(LSHandle* lsHandle, LSMessage* message, void* userData);
 	LSHandle*	m_service;
 	static long s_ticketId;
 	bool m_initialScan;

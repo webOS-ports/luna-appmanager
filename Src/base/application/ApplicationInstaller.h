@@ -100,6 +100,9 @@ public:
 	const unsigned long ticketId;
 	const LSHandle * _lshandle;
 	const int 		  _cause;
+	//! The package's apps, gathered before the remove forgets them, so that
+	//! SAM can be told to drop them once their folders are gone.
+	std::vector<std::string> _appIds;
 };
 
 class ApplicationInstaller : public QObject
@@ -110,6 +113,15 @@ public:
 
 	static ApplicationInstaller* instance();
 	static std::string	s_installer_version;
+
+	//! The package id named by one line of the installer's output, if any.
+	//! ApplicationInstallerUtility from webOS OSE never prints the
+	//! "status: installing <id>" line this installer was written for, so the
+	//! id comes from what opkg prints for the package instead:
+	//!   Installing|Upgrading|Downgrading|Reinstalling <id> (<version>) on <dest>
+	//!   Upgrading <id> to <id> on <dest>
+	//!   Package <id> (<version>) installed in <dest> is up to date.
+	static bool packageIdFromInstallerOutput(const std::string& line, std::string& packageId);
 	
 	//Luna bus functions
 	static bool cbInstallProgressQuery(LSHandle* lshandle, LSMessage *msg,void *user_data);

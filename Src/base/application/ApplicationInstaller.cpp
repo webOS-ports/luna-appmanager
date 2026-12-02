@@ -57,6 +57,7 @@
 #include <glib.h>
 #include <fcntl.h>
 #include <algorithm>
+#include <sstream>
 
 #include <QUrl>
 
@@ -388,6 +389,8 @@ static void util_ipkgRemoveDone (GPid pid, gint status, gpointer data)
 			util_cleanup_installDir(installPathFull);
 		}
     	g_warning ("%s: successful ipkg remove", __PRETTY_FUNCTION__);
+		// The folders are gone now, so SAM drops the apps when it looks again.
+		ApplicationManager::instance()->rescanWithSam(removeParams->_appIds);
     }
     std::string ls_sub_key = toSTLString<long>(static_cast<long>(removeParams->ticketId));
     std::string ls_payload = std::string("{ \"ticket\":") +ls_sub_key
@@ -491,6 +494,16 @@ static gboolean util_ipkgInstallIoChannelCallback(GIOChannel* channel, GIOCondit
 				g_strfreev(strArray);
 			}
 
+		}
+		else if (str->str && params->_packageId.empty()) {
+			// No "status: installing <id>" so far: take the id from opkg's own
+			// output. The first package opkg names is the one asked for, ahead
+			// of anything it pulls in for it.
+			std::string packageId;
+			if (ApplicationInstaller::packageIdFromInstallerOutput(str->str, packageId)) {
+				params->_packageId = packageId;
+				g_message("%s: installing package '%s'", __PRETTY_FUNCTION__, packageId.c_str());
+			}
 		}
 	}
 	else {
@@ -657,6 +670,7 @@ int ApplicationInstaller::lunasvcRemove(RemoveParams *removeParams)
 	//FOR EASE OF DEBUG - no copy needed otherwise, so remove the locals and use directly. This will have to change if the assumptions on the lifetime of the package desc. pointer ever change
 	packageAppsList = pPkgDesc->appIds();
 	packageServicesList = pPkgDesc->serviceIds();
+	removeParams->_appIds = packageAppsList;
 
 	//do app specific removal things on all the app ids
 	for (int i=0;i<(int)packageAppsList.size();++i)
@@ -958,6 +972,35 @@ int ApplicationInstaller::lunasvcQueryInstallCapacity(const std::string& package
  * if successful, returns true, in which case return_PackageName has the name of the package
  * 
  */
+//static
+bool ApplicationInstaller::packageIdFromInstallerOutput(const std::string& line, std::string& packageId)
+{
+	std::istringstream words(line);
+	std::string verb, id, next;
+	if (!(words >> verb >> id >> next))
+		return false;
+
+	bool named = false;
+	if (verb == "Installing" || verb == "Upgrading" || verb == "Downgrading" || verb == "Reinstalling") {
+		// "<verb> <id> (<version>) on <dest>", or libsolv's "Upgrading <id> to <id> on <dest>"
+		named = (next.size() > 1 && next[0] == '(') || (verb == "Upgrading" && next == "to");
+	}
+	else if (verb == "Package") {
+		// "Package <id> (<version>) installed in <dest> is up to date."
+		std::string installed;
+		named = next.size() > 1 && next[0] == '(' && (words >> installed) && installed == "installed"
+				&& line.find(" is up to date") != std::string::npos;
+	}
+	// opkg also says "Installing data files for <id>.", "Installing maintainer
+	// scripts." and "Installing <id> <version> would break ...", none of which
+	// names the package in this form.
+	if (!named || id.find_first_of("/()") != std::string::npos)
+		return false;
+
+	packageId = id;
+	return true;
+}
+
 //static
 bool ApplicationInstaller::packageNameFromControl(const std::string& controlTarGzPathAndFile,const std::string& tempDir,std::string& return_PackageName)
 {
