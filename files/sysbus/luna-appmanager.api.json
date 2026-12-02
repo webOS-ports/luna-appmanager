@@ -1,7 +1,21 @@
 {
     "application.launcher": [
         "com.palm.applicationManager/launch",
-        "com.palm.applicationManager/open"
+        "com.palm.applicationManager/open",
+        "com.palm.applicationManager/getHandlerForExtension",
+        "com.palm.applicationManager/getHandlerForMimeType",
+        "com.palm.applicationManager/getHandlerForMimeTypeByVerb",
+        "com.palm.applicationManager/getHandlerForUrl",
+        "com.palm.applicationManager/getHandlerForUrlByVerb",
+        "com.palm.applicationManager/listAllHandlersForMime",
+        "com.palm.applicationManager/listAllHandlersForMimeByVerb",
+        "com.palm.applicationManager/listAllHandlersForMultipleMime",
+        "com.palm.applicationManager/listAllHandlersForMultipleUrlPattern",
+        "com.palm.applicationManager/listAllHandlersForUrl",
+        "com.palm.applicationManager/listAllHandlersForUrlByVerb",
+        "com.palm.applicationManager/listAllHandlersForUrlPattern",
+        "com.palm.applicationManager/listExtensionMap",
+        "com.palm.applicationManager/mimeTypeForExtension"
     ],
     "appmanager.management": [
         "com.palm.applicationManager/getHandlerForExtension",
