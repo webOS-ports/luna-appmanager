@@ -492,6 +492,8 @@ void ApplicationManager::postInstallScan(const std::string& appId) {
     createOrUpdatePackageManifest(packageDesc);
 
     serviceInstallerInstallApp(appId, sServiceInstallerTypeApplication, Settings::LunaSettings()->appInstallBase);
+
+    rescanWithSam(std::vector<std::string>(1, appId));
 }
 
 void ApplicationManager::postInstallScan(json_object * pPackageInfoJson, const std::string& packageFolder)
@@ -505,6 +507,7 @@ void ApplicationManager::postInstallScan(json_object * pPackageInfoJson, const s
 
     m_registeredPackages[packageDesc->id()] = packageDesc;
 
+    std::vector<std::string> installedAppIds;
     std::vector<std::string>::const_iterator appIdIt, appIdItEnd;
     for (appIdIt = packageDesc->appIds().begin(), appIdItEnd = packageDesc->appIds().end(); appIdIt != appIdItEnd; ++appIdIt) {
         ApplicationDescription* appDesc = installApp(*appIdIt);
@@ -513,6 +516,7 @@ void ApplicationManager::postInstallScan(json_object * pPackageInfoJson, const s
                 appDesc->setHasAccounts(true);
             }
             serviceInstallerInstallApp(*appIdIt, sServiceInstallerTypeApplication, Settings::LunaSettings()->appInstallBase);
+            installedAppIds.push_back(*appIdIt);
         }
     }
 
@@ -528,6 +532,8 @@ void ApplicationManager::postInstallScan(json_object * pPackageInfoJson, const s
     }
 
     createOrUpdatePackageManifest(packageDesc);
+
+    rescanWithSam(installedAppIds);
 }
 
 ApplicationDescription* ApplicationManager::installSysApp(const std::string& appId)
@@ -2259,6 +2265,44 @@ bool ApplicationManager::cbKeepIconWithSam(LSHandle* /*lsHandle*/, LSMessage* me
                     && json_object_get_boolean(value);
     if (!ok)
         g_warning("SAM did not keep a launch point icon: %s", payload ? payload : "(no reply)");
+    if (reply)
+        json_object_put(reply);
+    return true;
+}
+
+void ApplicationManager::rescanWithSam(const std::vector<std::string>& appIds)
+{
+    if (appIds.empty() || !m_service)
+        return;
+
+    json_object* ids = json_object_new_array();
+    for (std::vector<std::string>::const_iterator it = appIds.begin(); it != appIds.end(); ++it)
+        json_object_array_add(ids, json_object_new_string(it->c_str()));
+    json_object* payload = json_object_new_object();
+    json_object_object_add(payload, "appIds", ids);
+
+    LSError lserror;
+    LSErrorInit(&lserror);
+    if (!LSCallOneReply(m_service, "luna://com.webos.service.applicationmanager/scanApp",
+                        json_object_to_json_string(payload), cbRescanWithSam, NULL, NULL, &lserror)) {
+        g_warning("Could not have SAM scan %s: %s", json_object_to_json_string(ids),
+                  lserror.message ? lserror.message : "unknown error");
+        LSErrorFree(&lserror);
+    }
+    json_object_put(payload);
+}
+
+bool ApplicationManager::cbRescanWithSam(LSHandle* /*lsHandle*/, LSMessage* message, void* /*userData*/)
+{
+    const char* payload = LSMessageGetPayload(message);
+    json_object* reply = payload ? json_tokener_parse(payload) : NULL;
+    json_object* value = NULL;
+    const bool ok = reply && json_object_object_get_ex(reply, "returnValue", &value)
+                    && json_object_get_boolean(value);
+    if (ok)
+        g_message("SAM scanned the apps again: %s", payload);
+    else
+        g_warning("SAM did not scan the apps again: %s", payload ? payload : "(no reply)");
     if (reply)
         json_object_put(reply);
     return true;
