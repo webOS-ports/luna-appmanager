@@ -7968,6 +7968,17 @@ bool ApplicationManager::startService()
 			g_message( "%s failed to connect to the appInstallService", __PRETTY_FUNCTION__ );
 			LSErrorFree(&lserror);
 		}
+
+		// Follow the unifiedSettingsApp tweak to show either the single
+		// Settings app or the separate per-category apps in the launcher.
+		result = LSCall(m_service, "palm://com.palm.bus/signal/registerServerStatus",
+						"{\"serviceName\":\"org.webosports.service.tweaks.prefs\"}",
+						ApplicationManager::cbUnifiedSettingsTweakConnection, NULL, NULL, &lserror);
+		if (!result)
+		{
+			g_message( "%s failed to watch the tweaks service", __PRETTY_FUNCTION__ );
+			LSErrorFree(&lserror);
+		}
 	}
 
 	g_message( "ApplicationManager on service bus.");

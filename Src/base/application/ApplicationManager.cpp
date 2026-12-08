@@ -108,6 +108,7 @@ ApplicationManager::ApplicationManager()
 {
     m_service = 0;
     m_initialScan = true;
+    m_unifiedSettings = false;
 
     ////hmmm, maybe better to load these in init()? need to consider race based on request-before-init...
     if (doesExistOnFilesystem(Settings::LunaSettings()->lunaCmdHandlerSavedPath.c_str()))
@@ -2633,6 +2634,120 @@ bool ApplicationManager::cbAppInstallServiceConnection(LSHandle* lshandle, LSMes
 
     json_object_put(payload);
     return true;
+}
+
+// The tweaks service came up (or went away). When it is there, subscribe to
+// the "unifiedSettingsApp" tweak: the first reply carries its current value
+// and later ones arrive as /set changes it, so the one subscription covers
+// both boot and a live toggle.
+bool ApplicationManager::cbUnifiedSettingsTweakConnection(LSHandle* lshandle, LSMessage* msg, void* user_data)
+{
+    json_object* payload = 0;
+    const char* str = LSMessageGetPayload(msg);
+    if (!str)
+        return true;
+
+    payload = json_tokener_parse(str);
+    if (!payload)
+        return true;
+
+    if (json_object_get_boolean(json_object_object_get(payload, "connected"))) {
+        LSError lserror;
+        LSErrorInit(&lserror);
+
+        if (!LSCall(ApplicationManager::instance()->m_service,
+                    "luna://org.webosports.service.tweaks.prefs/get",
+                    "{\"owner\":\"luna-next-cardshell\",\"keys\":[\"unifiedSettingsApp\"],\"subscribe\":true}",
+                    ApplicationManager::cbUnifiedSettingsTweak, NULL, NULL, &lserror)) {
+            LSErrorFree(&lserror);
+        }
+    }
+
+    json_object_put(payload);
+    return true;
+}
+
+bool ApplicationManager::cbUnifiedSettingsTweak(LSHandle* lshandle, LSMessage* msg, void* user_data)
+{
+    ApplicationManager::instance()->handleUnifiedSettingsTweak(msg);
+    return true;
+}
+
+bool ApplicationManager::parseUnifiedSettingsTweak(const char* payload, bool& unified)
+{
+    if (!payload)
+        return false;
+
+    json_object* root = json_tokener_parse(payload);
+    if (!root)
+        return false;
+
+    bool apply = false;
+    json_object* returnValue = json_object_object_get(root, "returnValue");
+    if (returnValue && !json_object_get_boolean(returnValue)) {
+        // the tweaks service refused the call; keep the current layout
+    }
+    else {
+        json_object* value = json_object_object_get(root, "unifiedSettingsApp");
+        if (value) {
+            unified = json_object_get_boolean(value);
+            apply = true;
+        }
+        else if (returnValue) {
+            unified = false;   // the tweak was never set: the default is the separate apps
+            apply = true;
+        }
+        // else: a change notification that does not carry our key - nothing to do
+    }
+
+    json_object_put(root);
+    return apply;
+}
+
+void ApplicationManager::handleUnifiedSettingsTweak(LSMessage* msg)
+{
+    bool unified = false;
+    if (parseUnifiedSettingsTweak(LSMessageGetPayload(msg), unified))
+        applyUnifiedSettingsLayout(unified);
+}
+
+// Show one set of Settings launch points and hide the other: the single
+// org.webosports.app.settings app when unified, the per-category
+// org.webosports.app.settings.<category> apps otherwise. Only the apps whose
+// visibility actually changes are posted, so a no-op tweak costs nothing.
+void ApplicationManager::applyUnifiedSettingsLayout(bool unified)
+{
+    MutexLocker locker(&m_mutex);
+
+    static const std::string unifiedId = "org.webosports.app.settings";
+    static const std::string categoryPrefix = "org.webosports.app.settings.";
+
+    m_unifiedSettings = unified;
+
+    for (std::vector<ApplicationDescription*>::const_iterator it = m_registeredApps.begin(),
+            itEnd = m_registeredApps.end(); it != itEnd; ++it) {
+        ApplicationDescription* appDesc = *it;
+        if (!appDesc)
+            continue;
+
+        const std::string& id = appDesc->id();
+        bool want;
+        if (id == unifiedId)
+            want = unified;
+        else if (id.compare(0, categoryPrefix.size(), categoryPrefix) == 0)
+            want = !unified;
+        else
+            continue;
+
+        if (appDesc->isVisible() == want)
+            continue;
+
+        appDesc->setVisible(want);
+
+        const LaunchPoint* lp = appDesc->getDefaultLaunchPoint();
+        if (lp)
+            postLaunchPointChange(lp, want ? "added" : "removed");
+    }
 }
 
 bool ApplicationManager::cbApplicationStatusCallback(LSHandle* lshandle, LSMessage* msg, void* user_data)

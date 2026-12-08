@@ -404,6 +404,10 @@ FAKE_LS2 bool LSSubscriptionReply(LSHandle *sh, const char *key, const char *pay
 FAKE_LS2 bool LSSubscriptionPost(LSHandle *sh, const char *category, const char *method,
                                  const char *payload, LSError *error)
 {
+    // Recorded under the method so a test can read it back with
+    // subscriptionReplies(method), as LSSubscriptionReply is under its key.
+    g_subscriptionReplies.push_back(std::make_pair(std::string(method ? method : ""),
+                                                   std::string(payload ? payload : "")));
     return true;
 }
 

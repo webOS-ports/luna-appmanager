@@ -213,6 +213,21 @@ public:
 	static bool cbApplicationStatusCallback (LSHandle* lsHandle, LSMessage* msg, void* user_data);
 	void handleApplicationStatusUpdates(LSMessage* msg);
 
+	// The Settings app ships two ways: the separate per-category apps (the
+	// default) and one unified app. The "unifiedSettingsApp" tweak chooses
+	// between them; we follow it and flip the launch points' visibility so
+	// the launcher shows one set or the other.
+	static bool cbUnifiedSettingsTweakConnection (LSHandle* lshandle, LSMessage* msg, void* user_data);
+	static bool cbUnifiedSettingsTweak (LSHandle* lshandle, LSMessage* msg, void* user_data);
+	void handleUnifiedSettingsTweak(LSMessage* msg);
+	void applyUnifiedSettingsLayout(bool unified);
+	// Reads the unifiedSettingsApp value out of a tweaks /get reply or a
+	// change it pushes. Returns true and sets 'unified' when the payload
+	// settles on a value (a missing key is the default, false); false to
+	// leave the layout as it is. Static and payload-only, so it is unit-tested
+	// on its own.
+	static bool parseUnifiedSettingsTweak(const char* payload, bool& unified);
+
 	enum ExecuteLockOperation {
 		ExecuteUnlock,
 		ExecuteLock,
@@ -324,6 +339,7 @@ private:
 	LSHandle*	m_service;
 	static long s_ticketId;
 	bool m_initialScan;
+	bool m_unifiedSettings;   // last-applied value of the unifiedSettingsApp tweak
 
 	void focusApplication(const std::string& appId);
 
