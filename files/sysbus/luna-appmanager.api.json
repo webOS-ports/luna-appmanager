@@ -15,6 +15,7 @@
         "com.palm.applicationManager/listAllHandlersForUrl",
         "com.palm.applicationManager/listAllHandlersForUrlByVerb",
         "com.palm.applicationManager/listAllHandlersForUrlPattern",
+        "com.palm.applicationManager/launchPointChanges",
         "com.palm.applicationManager/listExtensionMap",
         "com.palm.applicationManager/mimeTypeForExtension"
     ],
