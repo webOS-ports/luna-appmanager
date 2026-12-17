@@ -99,6 +99,10 @@ public:
 	static ApplicationManager* instance();
 
 	bool init();
+
+	// Moves the saved default handlers of apps that are gone to the apps the
+	// image names now, and saves them. Needs the apps scanned.
+	void updateHandlerDefaults();
 	void scan();
 	void postInstallScan(const std::string& appId);
 	void postInstallScan(json_object * pPackageInfoJson, const std::string& packageFolder);

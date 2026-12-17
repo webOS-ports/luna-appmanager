@@ -29,6 +29,7 @@
 #include <map>
 #include <set>
 #include <algorithm>
+#include <functional>
 
 #include "Mutex.h"
 #include "CmdResourceHandlers.h"
@@ -137,6 +138,12 @@ public:
 	bool				restoreMimeTable(json_object * source,std::string& r_err);			//a version of restore that takes a read-in version of the file as a json obj.
 	bool				clearMimeTable();
 	static void			deleteSavedMimeTable();				
+
+	// A saved table is restored in place of the image's one, so it keeps the defaults of the image it
+	// was saved under. Moves each default (tagged "system-default") whose app is gone to the app the
+	// image's table in baseConfigFile names now, if that one is installed. Other handlers stay.
+	// Returns the number of defaults moved.
+	int					updateSystemDefaults(const std::string& baseConfigFile,const std::function<bool(const std::string&)>& isInstalled);
 	
 	//some utils
 	static int extractVerbsFromHandlerEntryJson(struct json_object * jsonHandlerEntry,std::map<std::string,std::string>& r_verbs);
@@ -277,6 +284,12 @@ private:
 	};
 	
 	static void reclaimIndex(uint32_t idx);
+
+	//for updateSystemDefaults(); primary is the node's own primary handler
+	template <class Node,class Handler>
+	static std::string systemDefaultAppId(const Node& node,const Handler& primary);
+	template <class Node,class Handler>
+	static void moveSystemDefault(Node& node,Handler& primary,const std::string& oldAppId,const std::string& newAppId);
 	
 	static int addVerbs(const std::map<std::string,std::string>& verbs,ResourceHandlerNode& resourceHandlerNode,ResourceHandler& newHandler);
 	static int addVerbs(const std::map<std::string,std::string>& verbs,RedirectHandlerNode& redirectHandlerNode,RedirectHandler& newHandler);
