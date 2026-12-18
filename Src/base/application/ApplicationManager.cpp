@@ -189,10 +189,26 @@ bool ApplicationManager::init(  )
     m_initialScan = true;
     Q_EMIT signalInitialScanStart();
     scan();
+    updateHandlerDefaults();
     Q_EMIT signalInitialScanEnd();
 
     connect(Preferences::instance(),SIGNAL(signalVoiceDialSettingChanged(bool)),this,SLOT(slotVoiceDialAllowSettingChanged(bool)));
     return true;
+}
+
+void ApplicationManager::updateHandlerDefaults()
+{
+    // Taken before MimeSystem's own mutex, as scan() does.
+    MutexLocker locker(&m_mutex);
+
+    const int moved = MimeSystem::instance()->updateSystemDefaults(Settings::LunaSettings()->lunaCmdHandlerPath,
+            [this](const std::string& appId) { return getAppById(appId) != 0; });
+    if (moved == 0)
+        return;
+
+    std::string error;
+    if (!MimeSystem::instance()->saveMimeTableToActiveFile(error))
+        g_warning("%s: %s", __FUNCTION__, error.c_str());
 }
 
 void ApplicationManager::runAppInstallScripts()

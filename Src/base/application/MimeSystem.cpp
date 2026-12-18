@@ -2167,6 +2167,119 @@ void MimeSystem::deleteSavedMimeTable()
 	
 }
 
+static const char* const s_systemDefaultTag = "system-default";
+
+//static
+template <class Node,class Handler>
+std::string MimeSystem::systemDefaultAppId(const Node& node,const Handler& primary)
+{
+	if (primary.tag() == s_systemDefaultTag)
+		return primary.appId();
+	for (const Handler * alternate : node.m_alternates) {
+		if (alternate->tag() == s_systemDefaultTag)
+			return alternate->appId();
+	}
+	return "";
+}
+
+//static; newAppId must be one of the node's handlers already
+template <class Node,class Handler>
+void MimeSystem::moveSystemDefault(Node& node,Handler& primary,const std::string& oldAppId,const std::string& newAppId)
+{
+	//the new default only comes to the front if the old one was there
+	if (primary.appId() == oldAppId) {
+		for (const Handler * alternate : node.m_alternates) {
+			if (alternate->appId() == newAppId) {
+				node.swapHandler(alternate->index());
+				break;
+			}
+		}
+	}
+	node.removeAppId(oldAppId);
+
+	if (primary.appId() == newAppId) {
+		primary.setTag(s_systemDefaultTag);
+		return;
+	}
+	for (Handler * alternate : node.m_alternates) {
+		if (alternate->appId() == newAppId) {
+			alternate->setTag(s_systemDefaultTag);
+			return;
+		}
+	}
+}
+
+int MimeSystem::updateSystemDefaults(const std::string& baseConfigFile,const std::function<bool(const std::string&)>& isInstalled)
+{
+	MutexLocker lock(&m_mutex);
+
+	struct json_object * root = json_object_from_file(const_cast<char *>(baseConfigFile.c_str()));
+	if (!root)
+		return 0;
+	//not read into a second MimeSystem: destroying that would reset the shared handler indexes
+	int moved = 0;
+	const auto isOutdated = [&isInstalled](const std::string& oldAppId,const char * newAppId) {
+		return !oldAppId.empty() && oldAppId != newAppId && !isInstalled(oldAppId) && isInstalled(newAppId);
+	};
+	//as in populateFromJson(): "commands" are read first, and the first entry for a url or mime type is the default
+	std::set<std::string> seen;
+	for (const char * section : { "commands", "redirects" }) {
+		json_object * entries = json_object_object_get(root,section);
+		if (!json_object_is_type(entries,json_type_array))
+			continue;
+		for (int i=0; i<static_cast<int>(json_object_array_length(entries)); i++) {
+			json_object * e = json_object_array_get_idx(entries,i);
+			const char * url = json_object_get_string(json_object_object_get(e,"url"));
+			const char * appId = json_object_get_string(json_object_object_get(e,"appId"));
+			if (!url || !appId || !seen.insert(url).second)
+				continue;
+			RedirectMapIterType it = m_redirectHandlerMap.find(url);
+			if (it == m_redirectHandlerMap.end())
+				continue;
+			RedirectHandlerNode& node = *(it->second);
+			const std::string old = systemDefaultAppId(node,node.m_redirectHandler);
+			if (!isOutdated(old,appId))
+				continue;
+			addRedirectHandler(url,appId,NULL,node.m_redirectHandler.isSchemeForm(),false);
+			moveSystemDefault(node,node.m_redirectHandler,old,appId);
+			g_message("%s: %s: %s is gone, default is now %s",__FUNCTION__,url,old.c_str(),appId);
+			++moved;
+		}
+	}
+
+	seen.clear();
+	json_object * entries = json_object_object_get(root,"resources");
+	if (json_object_is_type(entries,json_type_array)) {
+		for (int i=0; i<static_cast<int>(json_object_array_length(entries)); i++) {
+			json_object * e = json_object_array_get_idx(entries,i);
+			const char * extn = json_object_get_string(json_object_object_get(e,"extn"));
+			const char * mime = json_object_get_string(json_object_object_get(e,"mime"));
+			const char * appId = json_object_get_string(json_object_object_get(e,"appId"));
+			const bool stream = json_object_get_boolean(json_object_object_get(e,"streamable"));
+			if (!extn || !mime || !appId)
+				continue;
+			std::string mimeType(mime);
+			std::transform(mimeType.begin(),mimeType.end(),mimeType.begin(),tolower);
+			if (!seen.insert(mimeType).second)
+				continue;
+			ResourceMapIterType it = m_resourceHandlerMap.find(mimeType);
+			if (it == m_resourceHandlerMap.end())
+				continue;
+			ResourceHandlerNode& node = *(it->second);
+			const std::string old = systemDefaultAppId(node,node.m_resourceHandler);
+			if (!isOutdated(old,appId))
+				continue;
+			std::string extension(extn);
+			addResourceHandler(extension,mimeType,!stream,appId,NULL,false);
+			moveSystemDefault(node,node.m_resourceHandler,old,appId);
+			g_message("%s: %s: %s is gone, default is now %s",__FUNCTION__,mimeType.c_str(),old.c_str(),appId);
+			++moved;
+		}
+	}
+	json_object_put(root);
+	return moved;
+}
+
 bool MimeSystem::dbg_printMimeTables()
 {
 	std::vector<std::pair<std::string,std::vector<std::string> > > r_resourceTableString;

@@ -50,6 +50,12 @@ installer's download and `com.palm.appinstaller/install`'s are still
 installed. The installer runs in minimal mode there, so an install that is
 let through is queued and never run.
 
+`test_handler_defaults.cpp` covers the link and file handlers saved in
+`/var`: a default whose app is no longer installed moves to the app the
+image's `command-resource-handlers.json` names now, if that one is there, and
+the table is saved. Defaults of installed apps, handlers the user chose and
+handlers apps registered themselves stay as they are.
+
 Build them with the component:
 
     cmake -DBUILD_TESTING=ON ...
